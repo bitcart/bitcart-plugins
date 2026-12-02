@@ -3,6 +3,8 @@ import re
 from decimal import Decimal
 from typing import Any, Self
 
+from api.services.outbound import OutboundService
+
 from .base_client import MSAT_PER_BTC, RequestError, RestNodeClient, btc_to_msat, split_node_url
 
 GRPC_NOT_FOUND = 5
@@ -14,15 +16,15 @@ class LND(RestNodeClient):
 
     api_name = "LND REST"
 
-    def __init__(self, url: str, macaroon: str) -> None:
-        super().__init__(url, {"Grpc-Metadata-macaroon": macaroon})
+    def __init__(self, url: str, macaroon: str, outbound: OutboundService) -> None:
+        super().__init__(url, {"Grpc-Metadata-macaroon": macaroon}, outbound)
 
     @classmethod
-    def from_url(cls, node_url: str) -> Self:
+    def from_url(cls, node_url: str, outbound: OutboundService) -> Self:
         url, macaroon, _ = split_node_url(node_url)
         if not macaroon or not HEX_MACAROON.fullmatch(macaroon):
             raise ValueError("LND macaroon must be hex-encoded")
-        return cls(url, macaroon)
+        return cls(url, macaroon, outbound)
 
     async def get_node_id(self) -> str:
         data = await self._send("GET", "v1/getinfo")

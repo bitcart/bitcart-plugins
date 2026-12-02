@@ -1,5 +1,5 @@
 <template>
-  <v-row>
+  <v-row v-if="$auth.loggedIn && $auth.user.is_superuser">
     <v-col class="px-3">
       <v-dialog v-model="showImportDialog" max-width="500px">
         <v-card>

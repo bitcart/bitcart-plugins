@@ -2,6 +2,8 @@ import time
 from decimal import Decimal
 from typing import Any, Self
 
+from api.services.outbound import OutboundService
+
 from .base_client import (
     AmountlessNotSupportedError,
     RequestError,
@@ -21,17 +23,17 @@ USER_INVOICES: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]]]] = 
 
 
 class LNDHub:
-    def __init__(self, url: str, login: str, password: str) -> None:
-        self.client = get_provider(normalize_base_url(url, "LNDHub"))
+    def __init__(self, url: str, login: str, password: str, outbound: OutboundService) -> None:
+        self.client = get_provider(normalize_base_url(url, "LNDHub"), outbound)
         self.login = login
         self.password = password
 
     @classmethod
-    def from_url(cls, node_url: str) -> Self:
+    def from_url(cls, node_url: str, outbound: OutboundService) -> Self:
         url, login, password = split_node_url(node_url)
         if not login or not password:
             raise ValueError("LNDHub login and password are required")
-        return cls(url, login, password)
+        return cls(url, login, password, outbound)
 
     @property
     def _token_key(self) -> tuple[str, str, str]:
