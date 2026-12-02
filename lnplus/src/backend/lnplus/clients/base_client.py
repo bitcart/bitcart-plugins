@@ -6,6 +6,8 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 from aiohttp import ClientSession, ClientTimeout, ContentTypeError, DummyCookieJar
 from universalasync import LoopLocal
 
+from api.services.outbound import OutboundService
+
 MSAT_PER_BTC = Decimal(10**11)
 NODE_IDS: dict[tuple[str, str], str] = {}
 NODE_REQUEST_TIMEOUT = ClientTimeout(total=15, sock_connect=5)
@@ -24,7 +26,7 @@ class AmountlessNotSupportedError(RequestError):
 
 class LightningClient(Protocol):
     @classmethod
-    def from_url(cls, node_url: str) -> Self: ...
+    def from_url(cls, node_url: str, outbound: OutboundService) -> Self: ...
 
     @property
     async def node_id(self) -> str: ...
@@ -77,18 +79,18 @@ def btc_to_msat(amount: Decimal) -> int:
     return int(amount_msat)
 
 
-def create_session() -> ClientSession:
-    return ClientSession(cookie_jar=DummyCookieJar())
-
-
 class HTTPProvider:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, outbound: OutboundService) -> None:
         self.url = url
+        self.outbound = outbound
         self._sessions: LoopLocal[ClientSession] = LoopLocal(ClientSession.close)
 
     @property
     def session(self) -> ClientSession:
-        return self._sessions.get(create_session)
+        return self._sessions.get(self.create_session)
+
+    def create_session(self) -> ClientSession:
+        return self.outbound.session(cookie_jar=DummyCookieJar())
 
     async def raw_request(self, request_method: str, url: str, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
         if headers is None:
@@ -109,8 +111,8 @@ class HTTPProvider:
 
 
 @lru_cache(maxsize=256)
-def get_provider(url: str) -> HTTPProvider:
-    return HTTPProvider(url)
+def get_provider(url: str, outbound: OutboundService) -> HTTPProvider:
+    return HTTPProvider(url, outbound)
 
 
 class RestNodeClient:
@@ -118,8 +120,8 @@ class RestNodeClient:
 
     api_name: str
 
-    def __init__(self, url: str, auth_headers: dict[str, str]) -> None:
-        self.client = get_provider(normalize_base_url(url, self.api_name))
+    def __init__(self, url: str, auth_headers: dict[str, str], outbound: OutboundService) -> None:
+        self.client = get_provider(normalize_base_url(url, self.api_name), outbound)
         self.auth_headers = auth_headers
 
     async def _send(self, http_method: str, path: str, **kwargs: Any) -> dict[str, Any]:

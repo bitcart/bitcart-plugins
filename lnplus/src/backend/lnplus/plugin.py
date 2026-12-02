@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from api import models, utils
 from api.plugins import SKIP_PAYMENT_METHOD, BaseCoin, BasePlugin, CoinServer, DIContainer, get_plugin_logger
 from api.services.crud.invoices import InvoiceService
+from api.services.outbound import OutboundService
 from api.services.payment_processor import PaymentProcessor
 from modules.bitcart.lnplus import clients
 from modules.bitcart.lnplus.clients.base_client import AmountlessNotSupportedError, LightningClient
@@ -18,10 +19,11 @@ logger = get_plugin_logger(__name__)
 class LnPlusCoinServer(CoinServer):
     client: LightningClient
 
-    def __init__(self, currency: str, xpub: str | None, **additional_data: Any) -> None:
+    def __init__(self, currency: str, xpub: str | None, *, outbound: OutboundService, **additional_data: Any) -> None:
         super().__init__(currency, xpub, **additional_data)
         self.node_url = xpub
-        self.client = clients.get_client(self.node_url) if self.node_url else None  # type: ignore
+        self.outbound = outbound
+        self.client = clients.get_client(self.node_url, outbound) if self.node_url else None  # type: ignore
 
 
 class LNPlusCoin(BaseCoin):
@@ -38,7 +40,7 @@ class LNPlusCoin(BaseCoin):
         if not key:
             return False
         try:
-            clients.get_client(key)
+            clients.get_client(key, self.server.outbound)
         except ValueError as e:
             raise HTTPException(422, f"Wallet key invalid: {e}") from None
         return True
@@ -73,6 +75,7 @@ class Plugin(BasePlugin):
         pass
 
     async def startup(self) -> None:
+        self.outbound = await self.container.get(OutboundService)
         self.context.register_filter("get_cryptos", self.register_method)
         self.context.register_filter("get_coin", self.get_coin)
         self.context.register_filter("create_payment_method", self.create_payment_method)
@@ -87,7 +90,7 @@ class Plugin(BasePlugin):
         asyncio.ensure_future(utils.common.run_repeated(self.process_pending, 2, 0))
 
     async def register_method(self, cryptos: dict[str, BaseCoin]) -> dict[str, BaseCoin]:
-        cryptos["lnplus"] = LNPlusCoin()
+        cryptos["lnplus"] = LNPlusCoin(outbound=self.outbound)
         return cryptos
 
     async def get_explorer(self, explorer: str, coin: str) -> str:
@@ -97,7 +100,7 @@ class Plugin(BasePlugin):
 
     async def get_coin(self, coin: BaseCoin, currency: str, xpub: dict[str, Any]) -> BaseCoin:
         if currency == "lnplus":
-            return LNPlusCoin(**xpub)
+            return LNPlusCoin(outbound=self.outbound, **xpub)
         return coin
 
     async def get_divisibility(self, divisibility: int, wallet: models.Wallet, coin: BaseCoin) -> int:

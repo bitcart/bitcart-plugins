@@ -3,6 +3,7 @@ from typing import Any, Self
 from uuid import uuid4
 
 from api.plugins import get_plugin_logger
+from api.services.outbound import OutboundService
 
 from .base_client import MSAT_PER_BTC, RestNodeClient, btc_to_msat, split_node_url
 
@@ -16,15 +17,15 @@ class CLN(RestNodeClient):
 
     api_name = "CLNRest"
 
-    def __init__(self, url: str, rune: str) -> None:
-        super().__init__(url, {"Rune": rune})
+    def __init__(self, url: str, rune: str, outbound: OutboundService) -> None:
+        super().__init__(url, {"Rune": rune}, outbound)
 
     @classmethod
-    def from_url(cls, node_url: str) -> Self:
+    def from_url(cls, node_url: str, outbound: OutboundService) -> Self:
         url, rune, _ = split_node_url(node_url)
         if not rune or not rune.strip():
             raise ValueError("CLN rune is required")
-        return cls(url, rune)
+        return cls(url, rune, outbound)
 
     async def _request(self, method: str, **params: Any) -> dict[str, Any]:
         return await self._send("POST", f"v1/{method}", json=params)
